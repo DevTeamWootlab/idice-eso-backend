@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '@/common/decorators/public.decorator';
 import { InstitutionsService } from './institutions.service';
 import { InstitutionResponseDto } from './dto/response.dto';
@@ -10,6 +11,7 @@ export class InstitutionsController {
   constructor(private readonly institutionsService: InstitutionsService) {}
 
   @Public()
+  @SkipThrottle()
   @Get('public')
   @ApiOperation({
     summary: 'Get active institutions list for form dropdowns',
