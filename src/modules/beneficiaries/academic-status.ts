@@ -4,6 +4,7 @@ export const INTAKE_ACADEMIC_STATUSES: AcademicStatus[] = [
   AcademicStatus.STUDENT,
   AcademicStatus.RECENT_GRADUATE,
   AcademicStatus.NEET,
+  AcademicStatus.OTHER,
 ];
 
 export const INTAKE_EMPLOYMENT_STATUSES: EmploymentStatus[] = [
@@ -20,13 +21,16 @@ export function checkAcademicStatus(input: {
   isNeet: boolean;
 }): string | null {
   if (!INTAKE_ACADEMIC_STATUSES.includes(input.academicStatus)) {
-    return 'academicStatus must be STUDENT, RECENT_GRADUATE or NEET';
+    return 'academicStatus must be STUDENT, RECENT_GRADUATE, NEET or OTHER';
   }
   if (!input.employmentStatus || !INTAKE_EMPLOYMENT_STATUSES.includes(input.employmentStatus)) {
     return 'employmentStatus must be EMPLOYED, SELF_EMPLOYED or UNEMPLOYED';
   }
   if (input.academicStatus === AcademicStatus.NEET && input.employmentStatus !== EmploymentStatus.UNEMPLOYED) {
     return 'An applicant who is not in education, employment or training (NEET) must choose Unemployed as their employment status';
+  }
+  if (input.academicStatus === AcademicStatus.OTHER && input.employmentStatus === EmploymentStatus.UNEMPLOYED) {
+    return 'An applicant who is not a student and is unemployed must be recorded as not in education, employment or training (NEET)';
   }
   const mismatch =
     input.isCurrentStudent !== (input.academicStatus === AcademicStatus.STUDENT) ||

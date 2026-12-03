@@ -28,8 +28,8 @@ export const REPORT_TITLES: Record<ReportKind, string> = {
 
 const TIER_LABEL: Record<string, string> = {
   [TrainingTier.FOUNDATIONAL]: 'Foundational',
-  [TrainingTier.INTERMEDIATE]: 'Developmental',
-  [TrainingTier.ADVANCED]: 'Specialised',
+  [TrainingTier.INTERMEDIATE]: 'Intermediate',
+  [TrainingTier.ADVANCED]: 'Advanced',
 };
 
 const pct = (value: number | null) => (value === null ? 'n/a' : `${value}%`);

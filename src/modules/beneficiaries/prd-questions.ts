@@ -6,7 +6,8 @@ export interface PrdQuestion {
   options?: string[];
   optional?: boolean;
   maxWords?: number;
-  showIf?: { key: string; equals: string };
+  showIf?: { key: string; equals?: string; includes?: string };
+  exclusiveOption?: string;
   mustBeTrue?: boolean;
 }
 
@@ -65,6 +66,7 @@ export const INCUBATION_SUPPORT_AREAS = [
 export const INCUBATION_QUESTIONS: PrdQuestion[] = [
   { key: 'ventureName', type: 'text', optional: true },
   { key: 'sector', type: 'select', options: INCUBATION_SECTORS },
+  { key: 'sectorOther', type: 'text', showIf: { key: 'sector', equals: 'Other' } },
   { key: 'stage', type: 'select', options: INCUBATION_STAGES },
   { key: 'ventureDescription', type: 'textarea', maxWords: 50 },
   { key: 'problem', type: 'textarea' },
@@ -75,7 +77,8 @@ export const INCUBATION_QUESTIONS: PrdQuestion[] = [
   { key: 'marketOpportunity', type: 'textarea' },
   { key: 'revenueModel', type: 'textarea' },
   { key: 'progress', type: 'multi', options: INCUBATION_PROGRESS },
-  { key: 'progressExplanation', type: 'textarea', optional: true },
+  { key: 'progressOther', type: 'text', showIf: { key: 'progress', includes: 'Other' } },
+  { key: 'additionalInformation', type: 'textarea', optional: true },
   { key: 'evidenceLink', type: 'url', optional: true },
   { key: 'evidenceUpload', type: 'file', optional: true },
   { key: 'applyingAs', type: 'radio', options: ['Individual', 'Team'] },
@@ -84,9 +87,11 @@ export const INCUBATION_QUESTIONS: PrdQuestion[] = [
   { key: 'priorSupport', type: 'radio', options: YES_NO },
   { key: 'priorSupportDetails', type: 'textarea', showIf: { key: 'priorSupport', equals: 'Yes' } },
   { key: 'supportAreas', type: 'multi', options: INCUBATION_SUPPORT_AREAS },
+  { key: 'supportAreasOther', type: 'text', showIf: { key: 'supportAreas', includes: 'Other' } },
   { key: 'milestones', type: 'textarea' },
   { key: 'biggestChallenge', type: 'textarea' },
   { key: 'availability', type: 'radio', options: YES_NO },
+  { key: 'availabilityExplanation', type: 'textarea', showIf: { key: 'availability', equals: 'No' } },
   { key: 'supportingDocuments', type: 'files', optional: true },
 ];
 
@@ -101,7 +106,21 @@ export const BUSINESS_MODEL_TYPES = ['B2B', 'B2C', 'B2B2C', 'B2G', 'Marketplace'
 
 export const FULL_TIME_DURATIONS = ['Less than 6 months', '6–12 months', '1–2 years', '2–3 years', 'More than 3 years'];
 
-export const ACCELERATION_STAGES = ['MVP', 'Early revenue', 'Growth', 'Scaling'];
+export const ACCELERATION_STAGES = [
+  'Bootstrapped',
+  'Pre-Seed',
+  'Seed',
+  'Series A',
+  'Series B',
+  'Series C',
+  'Series D and Beyond',
+  'Pre-IPO',
+  'Publicly Traded',
+];
+
+export const NO_FUNDING_OPTION = 'I have not raised any funding';
+
+export const INVESTMENT_TYPES = ['Grants', 'Angel investment', 'Institutional Venture capital', 'Loans', NO_FUNDING_OPTION];
 
 export const TRACTION_ITEMS = [
   'Signed Letter of Intent (LOI) or partnership agreement',
@@ -119,22 +138,23 @@ export const ACCELERATION_DECLARATIONS = [
 
 export const ACCELERATION_QUESTIONS: PrdQuestion[] = [
   { key: 'countryOfResidence', type: 'text' },
-  { key: 'linkedinOrWebsite', type: 'url' },
+  { key: 'linkedinOrWebsite', type: 'url', optional: true },
   { key: 'primaryRole', type: 'text' },
   { key: 'fullTimeFounder', type: 'radio', options: YES_NO },
   { key: 'hasCoFounder', type: 'radio', options: YES_NO },
   { key: 'foundedBefore', type: 'radio', options: YES_NO },
   { key: 'previousCompanyOutcome', type: 'textarea', maxWords: 50, showIf: { key: 'foundedBefore', equals: 'Yes' } },
-  { key: 'launched', type: 'radio', options: YES_NO },
   { key: 'companyName', type: 'text' },
   { key: 'cacRegistered', type: 'radio', options: YES_NO },
   { key: 'cacNumber', type: 'text', showIf: { key: 'cacRegistered', equals: 'Yes' } },
   { key: 'headquartersState', type: 'select', options: NIGERIAN_STATE_NAMES },
   { key: 'sector', type: 'select', options: INCUBATION_SECTORS },
+  { key: 'sectorOther', type: 'text', showIf: { key: 'sector', equals: 'Other' } },
   { key: 'companyDescription', type: 'textarea', maxWords: 50 },
   { key: 'coreProduct', type: 'textarea' },
   { key: 'revenueModel', type: 'textarea', maxWords: 150 },
   { key: 'businessModelType', type: 'select', options: BUSINESS_MODEL_TYPES },
+  { key: 'businessModelTypeOther', type: 'text', showIf: { key: 'businessModelType', equals: 'Other' } },
   { key: 'productUrl', type: 'url', optional: true },
   { key: 'operationsStart', type: 'month' },
   { key: 'fullTimeDuration', type: 'select', options: FULL_TIME_DURATIONS },
@@ -145,6 +165,7 @@ export const ACCELERATION_QUESTIONS: PrdQuestion[] = [
   { key: 'differentiation', type: 'textarea', maxWords: 50 },
   { key: 'totalAddressableMarketUsd', type: 'number' },
   { key: 'accessibility', type: 'textarea' },
+  { key: 'founderIntroVideo', type: 'url' },
   { key: 'productDemoLink', type: 'url' },
   { key: 'hasActiveUsers', type: 'radio', options: YES_NO },
   { key: 'activeUsers', type: 'number', showIf: { key: 'hasActiveUsers', equals: 'Yes' } },
@@ -152,10 +173,22 @@ export const ACCELERATION_QUESTIONS: PrdQuestion[] = [
   { key: 'hasTractionEvidence', type: 'radio', options: YES_NO },
   { key: 'tractionItems', type: 'multi', options: TRACTION_ITEMS, optional: true },
   { key: 'tractionEvidenceLink', type: 'url', showIf: { key: 'hasTractionEvidence', equals: 'Yes' } },
-  { key: 'revenueStatus', type: 'select', options: ['Pre-revenue', 'Post-revenue'] },
-  { key: 'annualRevenueUsd', type: 'number', showIf: { key: 'revenueStatus', equals: 'Post-revenue' } },
-  { key: 'monthlyRevenueThreeMonthsAgo', type: 'number', showIf: { key: 'revenueStatus', equals: 'Post-revenue' } },
+  { key: 'annualRevenueUsd', type: 'number' },
+  { key: 'monthlyRevenueThreeMonthsAgo', type: 'number' },
   { key: 'pitchDeck', type: 'file' },
+  { key: 'growthBottleneck', type: 'textarea' },
+  { key: 'bottleneckImpact', type: 'textarea' },
+  { key: 'raisedCapital', type: 'radio', options: YES_NO },
+  { key: 'capitalRaisedUsd', type: 'number', showIf: { key: 'raisedCapital', equals: 'Yes' } },
+  {
+    key: 'investmentTypes',
+    type: 'multi',
+    options: INVESTMENT_TYPES,
+    exclusiveOption: NO_FUNDING_OPTION,
+    showIf: { key: 'raisedCapital', equals: 'Yes' },
+  },
+  { key: 'goToMarket', type: 'textarea', maxWords: 200 },
+  { key: 'twelveMonthMilestones', type: 'textarea' },
   ...ACCELERATION_DECLARATIONS.map((key): PrdQuestion => ({ key, type: 'checkbox', mustBeTrue: true })),
 ];
 
@@ -181,7 +214,11 @@ function fileUrl(value: unknown): string | null {
 }
 
 export function isQuestionShown(question: PrdQuestion, answers: Answers) {
-  return !question.showIf || answers[question.showIf.key] === question.showIf.equals;
+  const rule = question.showIf;
+  if (!rule) return true;
+  const value = answers[rule.key];
+  if (rule.includes !== undefined) return Array.isArray(value) && value.includes(rule.includes);
+  return value === rule.equals;
 }
 
 export function checkAnswers(questions: PrdQuestion[], answers: unknown): string[] {
@@ -217,6 +254,8 @@ export function checkAnswers(questions: PrdQuestion[], answers: unknown): string
       case 'multi':
         if (!Array.isArray(value) || value.some((v) => typeof v !== 'string' || !q.options?.includes(v))) {
           problems.push(`${q.key} must only contain listed options`);
+        } else if (q.exclusiveOption && value.includes(q.exclusiveOption) && value.length > 1) {
+          problems.push(`${q.key} cannot combine "${q.exclusiveOption}" with another option`);
         }
         break;
       case 'url':
@@ -267,15 +306,10 @@ export function deriveIncubationColumns(answers: Answers) {
   };
 }
 
-const STAGE_TO_COLUMN: Record<string, string> = {
-  MVP: 'MVP',
-  'Early revenue': 'EARLY_REVENUE',
-  Growth: 'GROWTH',
-  Scaling: 'SCALING',
-};
-
 export function deriveAccelerationColumns(answers: Answers) {
   const start = str(answers, 'operationsStart');
+  const raised = answers.raisedCapital === 'Yes';
+  const investmentTypes = raised && Array.isArray(answers.investmentTypes) ? (answers.investmentTypes as string[]) : [];
   return {
     registeredBusinessName: str(answers, 'companyName'),
     cacRegistrationNumber: answers.cacRegistered === 'Yes' ? str(answers, 'cacNumber') || null : null,
@@ -284,10 +318,12 @@ export function deriveAccelerationColumns(answers: Answers) {
     keyTraction: Array.isArray(answers.tractionItems) && answers.tractionItems.length
       ? (answers.tractionItems as string[]).join('; ')
       : undefined,
-    primaryGrowthChallenge: null,
+    primaryGrowthChallenge: str(answers, 'growthBottleneck') || null,
+    twelveMonthGrowthTarget: str(answers, 'twelveMonthMilestones') || undefined,
     liveProductUrl: str(answers, 'productUrl') || undefined,
     pitchDeckStorageKey: fileUrl(answers.pitchDeck) ?? undefined,
-    developmentStage: STAGE_TO_COLUMN[str(answers, 'stage')] ?? null,
-    hasRaisedExternalFunding: false,
+    developmentStage: str(answers, 'stage') || null,
+    hasRaisedExternalFunding: raised,
+    fundingSourceDetails: investmentTypes.length ? investmentTypes.join('; ') : undefined,
   };
 }

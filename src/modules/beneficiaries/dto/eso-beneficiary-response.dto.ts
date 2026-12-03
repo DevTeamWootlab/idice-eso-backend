@@ -30,6 +30,8 @@ export class EsoBeneficiarySkillsDto {
   highestEducationLevel!: string;
   @ApiProperty()
   ownsPersonalDevice!: boolean;
+  @ApiProperty({ nullable: true, enum: ['OWN', 'SHARED', 'NONE'] })
+  deviceAccess!: string | null;
   @ApiProperty()
   hasReliableInternet!: boolean;
   @ApiProperty({ nullable: true })

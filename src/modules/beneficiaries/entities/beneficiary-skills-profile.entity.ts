@@ -36,6 +36,9 @@ export class BeneficiarySkillsProfile extends BaseEntity {
   @Column({ default: false })
   ownsPersonalDevice!: boolean;
 
+  @Column({ type: 'varchar', nullable: true })
+  deviceAccess?: string | null;
+
   @Column({ default: false })
   hasReliableInternet!: boolean;
 

@@ -12,7 +12,7 @@ import { BeneficiarySkillsProfile } from './entities/beneficiary-skills-profile.
 import { BeneficiaryIncubationProfile } from './entities/beneficiary-incubation-profile.entity';
 import { BeneficiaryAccelerationProfile } from './entities/beneficiary-acceleration-profile.entity';
 
-import { Pillar, BeneficiaryStatus, TrainingTier } from '@/common/enums/beneficiary.enum';
+import { Pillar, BeneficiaryStatus } from '@/common/enums/beneficiary.enum';
 import { CreateBeneficiaryDto } from './dto/create-beneficiary.dto';
 // import { CryptoService } from '@/common/services/crypto.service';
 import { GeoAllocationService } from './services/geo-allocation.service';
@@ -287,6 +287,7 @@ export class BeneficiariesService {
           priorExperience: b.skillsProfile.priorExperience ?? null,
           highestEducationLevel: b.skillsProfile.highestEducationLevel ?? b.highestEducationLevel ?? '',
           ownsPersonalDevice: b.skillsProfile.ownsPersonalDevice,
+          deviceAccess: b.skillsProfile.deviceAccess ?? null,
           hasReliableInternet: b.skillsProfile.hasReliableInternet,
           portfolioLink: b.skillsProfile.portfolioLink ?? null,
           focusArea: b.skillsProfile.focusArea ?? null,
@@ -677,10 +678,9 @@ export class BeneficiariesService {
       dto.pillar === Pillar.SKILLS ? dto.skillsProfile?.preferredHubType : null,
     );
     const assignedInstitutionId = assignedInstitution.id;
-    const autoAllocate =
-      assignedInstitutionId === dto.preferredInstitutionId && (await this.hasRoom(assignedInstitution));
     const highestEducationLevel =
-      (dto.pillar === Pillar.SKILLS ? dto.skillsProfile?.highestEducationLevel : dto.highestEducationLevel)?.trim() || null;
+      (dto.highestEducationLevel ?? (dto.pillar === Pillar.SKILLS ? dto.skillsProfile?.highestEducationLevel : undefined))?.trim() ||
+      null;
 
     let referenceId = generateBeneficiaryReference();
     for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -736,8 +736,7 @@ export class BeneficiariesService {
           commitmentHoursConfirmed: dto.commitmentHoursConfirmed ?? null,
           governmentIdStorageKey: dto.governmentIdStorageKey ?? null,
           signedAt: new Date(),
-          status: autoAllocate ? BeneficiaryStatus.ALLOCATED : BeneficiaryStatus.SUBMITTED,
-          allocatedAt: autoAllocate ? new Date() : null,
+          status: BeneficiaryStatus.SUBMITTED,
         });
 
         const savedBeneficiary = await manager.save(beneficiary);
@@ -746,8 +745,7 @@ export class BeneficiariesService {
         if (dto.pillar === Pillar.SKILLS && dto.skillsProfile) {
           const skillsProfile = manager.create(BeneficiarySkillsProfile, {
             ...dto.skillsProfile,
-            priorExperience:
-              dto.skillsProfile.skillTier === TrainingTier.FOUNDATIONAL ? undefined : dto.skillsProfile.priorExperience,
+            priorExperience: dto.skillsProfile.priorExperience?.trim() || undefined,
             highestEducationLevel: highestEducationLevel ?? '',
             beneficiaryId: savedBeneficiary.id,
           });
@@ -810,38 +808,7 @@ export class BeneficiariesService {
       // applicant after their data was saved correctly.
     }
 
-    if (autoAllocate) {
-      await this.notificationsService
-        .sendBeneficiaryAllocated(
-          beneficiary.email,
-          beneficiary.phoneNumber,
-          beneficiary.referenceId,
-          assignedInstitution.name,
-        )
-        .catch(() => undefined);
-      await this.recordAutoAllocation(beneficiary.id, assignedInstitutionId, 'submission').catch(() => undefined);
-    }
-
     return beneficiary;
-  }
-
-  async hasRoom(institution: Institution): Promise<boolean> {
-    if (!(institution.beneficiaryCapacity > 0)) return true;
-    const allocated = await this.beneficiaryRepo.count({
-      where: { assignedInstitutionId: institution.id, status: BeneficiaryStatus.ALLOCATED },
-    });
-    return allocated < institution.beneficiaryCapacity;
-  }
-
-  recordAutoAllocation(beneficiaryId: string, institutionId: string, source: 'submission' | 'pending-backlog') {
-    return this.auditLogService.record({
-      actorId: 'SYSTEM',
-      actorRole: 'SYSTEM',
-      action: 'BENEFICIARY_AUTO_ALLOCATED',
-      entityType: 'Beneficiary',
-      entityId: beneficiaryId,
-      metadata: { institutionId, source },
-    });
   }
 
   /**
@@ -896,9 +863,9 @@ export class BeneficiariesService {
           'Cannot submit incubationProfile or accelerationProfile when Pillar is SKILLS.',
         );
       }
-      if (!dto.skillsProfile.highestEducationLevel) {
-        throw new UnprocessableEntityException('Select your highest level of education completed.');
-      }
+    }
+    if (!dto.highestEducationLevel && !(dto.pillar === Pillar.SKILLS && dto.skillsProfile?.highestEducationLevel)) {
+      throw new UnprocessableEntityException('Select your highest level of education completed.');
     }
 
     if (dto.pillar === Pillar.INCUBATION) {
