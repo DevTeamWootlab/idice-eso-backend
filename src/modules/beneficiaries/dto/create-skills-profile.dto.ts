@@ -24,7 +24,7 @@ import {
   ProjectIndependence,
   DeliveryFormat,
 } from '@/common/enums/beneficiary.enum';
-import { EDUCATION_LEVELS, PRD_COURSES_BY_TIER } from '../skill-preference';
+import { DEVICE_ACCESS_OPTIONS, EDUCATION_LEVELS, PRD_COURSES_BY_TIER } from '../skill-preference';
 
 export class CreateSkillsProfileDto {
   @ApiProperty({ enum: PreferredHubType, example: PreferredHubType.STANDARD })
@@ -51,13 +51,23 @@ export class CreateSkillsProfileDto {
   @IsString()
   priorExperience?: string;
 
-  @ApiProperty({ enum: EDUCATION_LEVELS, example: 'BSc/BA' })
+  @ApiPropertyOptional({ enum: EDUCATION_LEVELS, example: 'BSc/BA', description: 'Optional here when sent at the top level of the application.' })
+  @IsOptional()
   @IsIn(EDUCATION_LEVELS)
-  highestEducationLevel!: string;
+  highestEducationLevel?: string;
 
   @ApiProperty({ example: true })
   @IsBoolean()
   ownsPersonalDevice!: boolean;
+
+  @ApiPropertyOptional({
+    enum: DEVICE_ACCESS_OPTIONS,
+    example: 'OWN',
+    description: 'Access to a laptop, desktop computer or tablet for the training: OWN, SHARED (shared or borrowed) or NONE.',
+  })
+  @IsOptional()
+  @IsIn(DEVICE_ACCESS_OPTIONS)
+  deviceAccess?: string;
 
   @ApiProperty({ example: true })
   @IsBoolean()

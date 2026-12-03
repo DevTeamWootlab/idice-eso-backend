@@ -18,6 +18,7 @@ import { Type } from 'class-transformer';
 import { Pillar, Gender, StateOfNigeria, AcademicStatus, EmploymentStatus, AgeBracket } from '@/common/enums/beneficiary.enum';
 import { MaxWords } from '@/common/validators/max-word.validator';
 
+import { EDUCATION_LEVELS } from '../skill-preference';
 import { CreateSkillsProfileDto } from './create-skills-profile.dto';
 import { CreateIncubationProfileDto } from './create-incubation-profile.dto';
 import { CreateAccelerationProfileDto } from './create-acceleration-profile.dto';
@@ -122,7 +123,7 @@ export class CreateBeneficiaryDto {
   isRecentGraduate!: boolean;
 
   @ApiProperty({
-    enum: [AcademicStatus.STUDENT, AcademicStatus.RECENT_GRADUATE, AcademicStatus.NEET],
+    enum: [AcademicStatus.STUDENT, AcademicStatus.NEET, AcademicStatus.OTHER, AcademicStatus.RECENT_GRADUATE],
     example: AcademicStatus.RECENT_GRADUATE,
     description: 'isCurrentStudent, isRecentGraduate and isNeet must agree with it.',
   })
@@ -137,10 +138,9 @@ export class CreateBeneficiaryDto {
   @IsEnum(EmploymentStatus)
   employmentStatus!: EmploymentStatus;
 
-  @ApiPropertyOptional({ example: 'BSc/BA', description: 'Training applicants send this inside skillsProfile.' })
+  @ApiPropertyOptional({ enum: EDUCATION_LEVELS, example: 'BSc/BA', description: 'Highest level of education completed. Required for every programme.' })
   @IsOptional()
-  @IsString()
-  @MaxLength(80)
+  @IsIn(EDUCATION_LEVELS)
   highestEducationLevel?: string;
 
   @ApiPropertyOptional({ example: 'Mary Doe' })

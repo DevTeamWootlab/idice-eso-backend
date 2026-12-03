@@ -28,8 +28,12 @@ describe('academic status', () => {
     ).toMatch(/must choose Unemployed/);
   });
 
-  it('rejects the retired OTHER status and old employment values', () => {
-    expect(checkAcademicStatus({ ...base, academicStatus: AcademicStatus.OTHER, employmentStatus: EmploymentStatus.UNEMPLOYED })).toMatch(/STUDENT, RECENT_GRADUATE or NEET/);
+  it('accepts a non-student who is employed', () => {
+    expect(checkAcademicStatus({ ...base, academicStatus: AcademicStatus.OTHER, employmentStatus: EmploymentStatus.EMPLOYED })).toBeNull();
+  });
+
+  it('requires a non-student who is unemployed to be NEET, and rejects old employment values', () => {
+    expect(checkAcademicStatus({ ...base, academicStatus: AcademicStatus.OTHER, employmentStatus: EmploymentStatus.UNEMPLOYED })).toMatch(/must be recorded as not in education/);
     expect(
       checkAcademicStatus({ ...base, isCurrentStudent: true, academicStatus: AcademicStatus.STUDENT, employmentStatus: EmploymentStatus.FULL_TIME }),
     ).toMatch(/EMPLOYED, SELF_EMPLOYED or UNEMPLOYED/);
