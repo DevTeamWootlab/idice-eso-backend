@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -19,6 +19,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { CohortStatus } from '@/common/enums/training.enum';
+import { Pillar } from '@/common/enums/beneficiary.enum';
 
 export class CreateCohortDto {
   @ApiProperty()
@@ -30,9 +31,19 @@ export class CreateCohortDto {
   @IsUUID()
   institutionId!: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional({
+    enum: Pillar,
+    default: Pillar.SKILLS,
+    description: 'Programme the cohort runs. SKILLS is Digital and Creative Talent Development.',
+  })
+  @IsOptional()
+  @IsEnum(Pillar)
+  pillar?: Pillar;
+
+  @ApiPropertyOptional({ description: 'Required for SKILLS cohorts; not accepted for INCUBATION or ACCELERATION cohorts.' })
+  @IsOptional()
   @IsUUID()
-  courseId!: string;
+  courseId?: string;
 
   @ApiProperty({ example: '2026-10-05' })
   @IsDateString()
@@ -48,6 +59,16 @@ export class CreateCohortDto {
   @IsInt()
   @Min(0)
   capacity?: number;
+}
+
+export class EsoCreateCohortDto extends OmitType(CreateCohortDto, ['institutionId'] as const) {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Which of your Centres of Excellence the cohort is for. Required when you run more than one centre.',
+  })
+  @IsOptional()
+  @IsUUID()
+  institutionId?: string;
 }
 
 export class UpdateCohortDto {
