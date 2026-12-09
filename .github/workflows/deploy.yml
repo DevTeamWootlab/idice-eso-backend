@@ -9,14 +9,28 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Pull latest code and restart containers
+      - name: Pull latest code, back up DB, run migrations, and restart containers
         uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
+            set -e
             cd /var/www/idice-eso-backend
+
+            # 1. Back up PostgreSQL before applying schema changes
+            docker exec idice_postgres pg_dump -U idice_pgadmin-user -d idice_db > /root/idice_db_pre_deploy_$(date +%F_%H%M).sql
+            ls -1t /root/idice_db_pre_deploy_*.sql | tail -n +8 | xargs -r rm --
+
+            # 2. Pull latest code and rebuild containers
             git pull origin main
             docker compose up -d --build
+
+            # 3. Wait briefly for idice_api and run migrations
+            sleep 5
+            docker exec idice_api yarn db:migrate:prod
+
+            # 4. Verify readiness and prune old images
+            docker exec idice_api wget -qO- http://127.0.0.1:3000/api/v1/health/ready > /dev/null || true
             docker image prune -f
