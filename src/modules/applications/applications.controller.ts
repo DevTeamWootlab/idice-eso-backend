@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Post,
   Res,
@@ -21,6 +22,7 @@ import {
   ApiCreatedResponse,
 } from '@nestjs/swagger';
 import { ApplicationsService } from './applications.service';
+import { EsoPortalService } from './eso-portal.service';
 import { SaveDraftDto } from './dto/save-draft.dto';
 import { SubmitApplicationDto } from './dto/submit-application.dto';
 import { UploadDocumentDto } from './dto/upload-document.dto';
@@ -32,12 +34,17 @@ import { documentUploadOptions } from '@/config/multer.config';
 import { ApplicantActivityEventDto, ApplicantMatchDto, CompletenessResultDto } from './dto/applicant-views.dto';
 import { contentDisposition, resolveContentType, resolveFileName } from '@/common/utils/content-disposition';
 
+const ESO_BENEFICIARY_DOCUMENT_KINDS = { CAC_DOCUMENT: 'cac-document', PITCH_DECK: 'pitch-deck' } as const;
+
 @ApiTags('Applications (ESO applicant)')
 @ApiBearerAuth()
 @Controller('applications')
 @Roles(Role.ESO)
 export class ApplicationsController {
-  constructor(private readonly applicationsService: ApplicationsService) {}
+  constructor(
+    private readonly applicationsService: ApplicationsService,
+    private readonly esoPortalService: EsoPortalService,
+  ) {}
 
   @ApiOkResponse({ description: 'The signed-in applicant\'s applications' })
   @ApiOperation({ summary: 'List my applications', description: 'Requires role: ROLE_ESO' })
@@ -61,9 +68,10 @@ export class ApplicationsController {
   }
 
   @ApiOperation({
-    summary: 'My confirmed host institution',
+    summary: 'My confirmed host institutions',
     description:
-      'Requires role: ROLE_ESO (owner only). Returns matched=false until the application is MATCHED. Match scores are never exposed.',
+      'Requires role: ROLE_ESO (owner only). Returns matched=false until the application is MATCHED. ' +
+      'institutions lists every approved Centre of Excellence the ESO runs. Match scores are never exposed.',
   })
   @ApiOkResponse({ type: ApplicantMatchDto })
   @Get(':id/match')
@@ -87,6 +95,76 @@ export class ApplicationsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.applicationsService.getApplicantBeneficiaries(user.sub, id);
+  }
+
+  @ApiOperation({
+    summary: 'One beneficiary in my matched cohort, in full',
+    description:
+      'Requires role: ROLE_ESO (owner only). The full intake record of a beneficiary ALLOCATED to the Centre of Excellence ' +
+      'this application is matched to. 404 for anyone else. Never returns NIN data or the government ID document.',
+  })
+  @ApiOkResponse({ description: 'The beneficiary record' })
+  @Get(':id/beneficiaries/:beneficiaryId')
+  beneficiary(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('beneficiaryId', ParseUUIDPipe) beneficiaryId: string,
+  ) {
+    return this.applicationsService.getApplicantBeneficiary(user.sub, id, beneficiaryId);
+  }
+
+  @ApiOperation({
+    summary: "Open a beneficiary's CAC certificate or pitch deck",
+    description: 'Requires role: ROLE_ESO (owner only). Only for beneficiaries allocated to this ESO\'s Centre of Excellence.',
+  })
+  @ApiOkResponse({ description: 'The file itself' })
+  @Get(':id/beneficiaries/:beneficiaryId/documents/:kind')
+  async beneficiaryDocument(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('beneficiaryId', ParseUUIDPipe) beneficiaryId: string,
+    @Param('kind', new ParseEnumPipe(ESO_BENEFICIARY_DOCUMENT_KINDS)) kind: 'cac-document' | 'pitch-deck',
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.applicationsService.getApplicantBeneficiaryDocument(user.sub, id, beneficiaryId, kind);
+    res.set({
+      'Content-Type': file.contentType,
+      'Content-Disposition': contentDisposition(file.fileName),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+    return new StreamableFile(file.buffer);
+  }
+
+  @ApiOperation({
+    summary: 'My eligibility checklist and score breakdown',
+    description:
+      'Requires role: ROLE_ESO (owner only). The 12-point eligibility result once decided (pass/fail per check, no reviewer notes) ' +
+      'and, once a final score exists, the average score per evaluation domain across submitted score cards.',
+  })
+  @ApiOkResponse({ description: 'Eligibility checklist result and domain score breakdown' })
+  @Get(':id/assessment')
+  assessment(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.esoPortalService.assessment(user.sub, id);
+  }
+
+  @ApiOperation({
+    summary: 'Cohorts and mentorship at my Centres of Excellence',
+    description:
+      'Requires role: ROLE_ESO (owner only). Training cohorts at every Centre of Excellence the ESO is approved to run, with ' +
+      'member, completion and certification counts, and how many allocated startups are linked to a mentor. ' +
+      '403 until the application is MATCHED.',
+  })
+  @ApiOkResponse({ description: 'Cohorts and mentorship linkage across the matched Centres of Excellence' })
+  @Get(':id/programme')
+  programme(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.esoPortalService.programme(user.sub, id);
   }
 
   @ApiOkResponse({ description: 'The application with its documents, personnel and references' })

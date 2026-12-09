@@ -3,8 +3,9 @@ import { BulkUpdateBeneficiaryStatusDto } from './dto/bulk-update-beneficiary-st
 import { JwtPayload } from '@/common/interfaces/jwt-payload.interface';
 import { Injectable, ConflictException, UnprocessableEntityException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
-import { Repository, DataSource, QueryFailedError } from 'typeorm';
-import { randomUUID } from 'crypto';
+import { Repository, DataSource, QueryFailedError, In, SelectQueryBuilder } from 'typeorm';
+import { CohortMember } from '@/modules/training/entities/cohort-member.entity';
+import { randomInt } from 'crypto';
 
 import { Beneficiary } from './entities/beneficiary.entity';
 import { BeneficiarySkillsProfile } from './entities/beneficiary-skills-profile.entity';
@@ -30,7 +31,37 @@ import {
 } from '@/modules/applications/admin-applications.query';
 import { checkAcademicStatus } from './academic-status';
 import { hubsShareCourses } from './hub-compatibility';
-import { checkCourseForTier, checkSkillPreference } from './skill-preference';
+import { checkCourseForTier } from './skill-preference';
+import {
+  ACCELERATION_QUESTIONS,
+  INCUBATION_QUESTIONS,
+  checkAnswers,
+  deriveAccelerationColumns,
+  deriveIncubationColumns,
+} from './prd-questions';
+
+const REFERENCE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+const FILE_ANSWER_KEYS = ['pitchDeck', 'evidenceUpload', 'supportingDocuments'];
+
+const FULL_DETAIL_RELATIONS = {
+  skillsProfile: true,
+  incubationProfile: true,
+  accelerationProfile: true,
+  preferredInstitution: true,
+  assignedInstitution: true,
+} as const;
+
+function withoutFiles(details: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
+  if (!details) return null;
+  return Object.fromEntries(Object.entries(details).filter(([key]) => !FILE_ANSWER_KEYS.includes(key)));
+}
+
+export function generateBeneficiaryReference(year = new Date().getFullYear()): string {
+  let suffix = '';
+  for (let i = 0; i < 5; i += 1) suffix += REFERENCE_ALPHABET[randomInt(REFERENCE_ALPHABET.length)];
+  return `iDICE-ESONC-${year}-${suffix}`;
+}
 import { parseCloudinaryUrl } from '@/modules/storage/cloudinary.client';
 import { sniffFileType } from '@/common/utils/file-sniff';
 
@@ -91,6 +122,19 @@ export class BeneficiariesService {
         'skills.knowledgeRating',
       ]);
 
+    this.applyAdminFilters(qb, query);
+
+    const [items, total] = await qb
+      .orderBy('b.createdAt', 'DESC')
+      .addOrderBy('b.id', 'ASC')
+      .offset(skip)
+      .limit(limit)
+      .getManyAndCount();
+
+    return { items, total, page, limit, totalPages: totalPagesFor(total, limit) };
+  }
+
+  private applyAdminFilters(qb: SelectQueryBuilder<Beneficiary>, query: ListBeneficiariesDto) {
     if (query.status) qb.andWhere('b.status = :status', { status: query.status });
     if (query.pillar) qb.andWhere('b.pillar = :pillar', { pillar: query.pillar });
     if (query.skillTier) qb.andWhere('skills.skillTier = :skillTier', { skillTier: query.skillTier });
@@ -109,15 +153,76 @@ export class BeneficiariesService {
         { term: `%${escapeLikePattern(term)}%` },
       );
     }
+  }
 
-    const [items, total] = await qb
-      .orderBy('b.createdAt', 'DESC')
-      .addOrderBy('b.id', 'ASC')
-      .offset(skip)
-      .limit(limit)
-      .getManyAndCount();
+  async exportForAdmin(query: ListBeneficiariesDto) {
+    const qb = this.beneficiaryRepo
+      .createQueryBuilder('b')
+      .leftJoin('b.assignedInstitution', 'institution')
+      .leftJoin('b.preferredInstitution', 'preferred')
+      .leftJoin('b.skillsProfile', 'skills')
+      .select([
+        'b.id',
+        'b.referenceId',
+        'b.fullName',
+        'b.gender',
+        'b.ageBracket',
+        'b.email',
+        'b.phoneNumber',
+        'b.pillar',
+        'b.status',
+        'b.stateOfResidence',
+        'b.lga',
+        'b.isNeet',
+        'b.pwdAssistiveRequirement',
+        'b.assignedInstitutionId',
+        'b.allocatedAt',
+        'b.createdAt',
+      ])
+      .addSelect(['institution.id', 'institution.name', 'preferred.id', 'preferred.name'])
+      .addSelect(['skills.id', 'skills.skillTier', 'skills.specificSkillArea', 'skills.experienceLevel']);
+    this.applyAdminFilters(qb, query);
+    const rows = await qb.orderBy('b.createdAt', 'DESC').addOrderBy('b.id', 'ASC').getMany();
 
-    return { items, total, page, limit, totalPages: totalPagesFor(total, limit) };
+    const ids = rows.map((b) => b.id);
+    const memberships = ids.length
+      ? await this.dataSource
+          .getRepository(CohortMember)
+          .createQueryBuilder('m')
+          .innerJoin('m.cohort', 'cohort')
+          .select('m.beneficiaryId', 'beneficiaryId')
+          .addSelect('cohort.name', 'name')
+          .where('m.beneficiaryId IN (:...ids)', { ids })
+          .andWhere('m.isActive = true')
+          .orderBy('m.enrolledAt', 'ASC')
+          .getRawMany<{ beneficiaryId: string; name: string }>()
+      : [];
+    const cohortsOf = new Map<string, string[]>();
+    for (const m of memberships) cohortsOf.set(m.beneficiaryId, [...(cohortsOf.get(m.beneficiaryId) ?? []), m.name]);
+
+    return rows.map((b) => ({
+      id: b.id,
+      referenceId: b.referenceId,
+      fullName: b.fullName,
+      email: b.email,
+      phoneNumber: b.phoneNumber,
+      gender: b.gender,
+      ageBracket: b.ageBracket ?? null,
+      stateOfResidence: b.stateOfResidence,
+      lga: b.lga ?? null,
+      pillar: b.pillar,
+      status: b.status,
+      skillTier: b.skillsProfile?.skillTier ?? null,
+      course: b.skillsProfile?.specificSkillArea ?? null,
+      experienceLevel: b.skillsProfile?.experienceLevel ?? null,
+      preferredInstitution: b.preferredInstitution?.name ?? null,
+      assignedInstitution: b.assignedInstitution?.name ?? null,
+      cohorts: cohortsOf.get(b.id) ?? [],
+      isPwd: !!b.pwdAssistiveRequirement?.trim(),
+      isNeet: b.isNeet,
+      createdAt: b.createdAt,
+      allocatedAt: b.allocatedAt ?? null,
+    }));
   }
 
   /**
@@ -132,25 +237,48 @@ export class BeneficiariesService {
    * trusts whatever institutionId it is given, so it must never be called with one
    * sourced from client input.
    */
-  async listForEso(institutionId: string): Promise<EsoBeneficiaryListDto> {
-    const institution = await this.dataSource.getRepository(Institution).findOne({
-      where: { id: institutionId },
-    });
-    if (!institution) throw new NotFoundException('Institution not found');
+  async listForEso(institutionIds: string[]): Promise<EsoBeneficiaryListDto> {
+    const found = institutionIds.length
+      ? await this.dataSource.getRepository(Institution).find({ where: { id: In(institutionIds) } })
+      : [];
+    const institutions = institutionIds
+      .map((id) => found.find((i) => i.id === id))
+      .filter((i): i is Institution => !!i)
+      .map((i) => ({ id: i.id, name: i.name, state: i.state }));
+    if (institutions.length === 0) throw new NotFoundException('Institution not found');
+    const centreIds = institutions.map((i) => i.id);
 
     const beneficiaries = await this.beneficiaryRepo.find({
-      where: { assignedInstitutionId: institutionId, status: BeneficiaryStatus.ALLOCATED },
+      where: { assignedInstitutionId: In(centreIds), status: BeneficiaryStatus.ALLOCATED },
       relations: { skillsProfile: true, incubationProfile: true, accelerationProfile: true },
       order: { allocatedAt: 'DESC' },
     });
 
+    const memberships = beneficiaries.length
+      ? await this.dataSource.getRepository(CohortMember).find({
+          where: { beneficiaryId: In(beneficiaries.map((b) => b.id)), isActive: true },
+          relations: { cohort: true },
+          order: { enrolledAt: 'DESC' },
+        })
+      : [];
+    const centreOf = new Map(beneficiaries.map((b) => [b.id, b.assignedInstitutionId]));
+    const cohortOf = new Map<string, { cohortId: string; cohortName: string }>();
+    for (const member of memberships) {
+      if (member.cohort?.institutionId !== centreOf.get(member.beneficiaryId) || cohortOf.has(member.beneficiaryId)) continue;
+      cohortOf.set(member.beneficiaryId, { cohortId: member.cohortId, cohortName: member.cohort.name });
+    }
+
     return {
-      institution: { id: institution.id, name: institution.name, state: institution.state },
-      items: beneficiaries.map((b) => this.toEsoBeneficiaryDto(b)),
+      institution: institutions[0],
+      institutions,
+      items: beneficiaries.map((b) => this.toEsoBeneficiaryDto(b, cohortOf.get(b.id) ?? null)),
     };
   }
 
-  private toEsoBeneficiaryDto(b: Beneficiary): EsoBeneficiaryDto {
+  private toEsoBeneficiaryDto(
+    b: Beneficiary,
+    cohort: { cohortId: string; cohortName: string } | null = null,
+  ): EsoBeneficiaryDto {
     const skillsProfile: EsoBeneficiarySkillsDto | null = b.skillsProfile
       ? {
           preferredHubType: b.skillsProfile.preferredHubType,
@@ -159,6 +287,7 @@ export class BeneficiariesService {
           priorExperience: b.skillsProfile.priorExperience ?? null,
           highestEducationLevel: b.skillsProfile.highestEducationLevel ?? b.highestEducationLevel ?? '',
           ownsPersonalDevice: b.skillsProfile.ownsPersonalDevice,
+          deviceAccess: b.skillsProfile.deviceAccess ?? null,
           hasReliableInternet: b.skillsProfile.hasReliableInternet,
           portfolioLink: b.skillsProfile.portfolioLink ?? null,
           focusArea: b.skillsProfile.focusArea ?? null,
@@ -187,6 +316,7 @@ export class BeneficiariesService {
           technologyPlatform: b.incubationProfile.technologyPlatform ?? null,
           supportNeeded: b.incubationProfile.supportNeeded ?? null,
           availableForFullDuration: b.incubationProfile.availableForFullDuration,
+          details: withoutFiles(b.incubationProfile.details),
         }
       : null;
 
@@ -209,6 +339,7 @@ export class BeneficiariesService {
           developmentStage: b.accelerationProfile.developmentStage ?? null,
           teamSize: b.accelerationProfile.teamSize ?? null,
           hasCacDocument: !!b.accelerationProfile.cacDocumentStorageKey,
+          details: withoutFiles(b.accelerationProfile.details),
         }
       : null;
 
@@ -216,6 +347,9 @@ export class BeneficiariesService {
       id: b.id,
       referenceId: b.referenceId,
       fullName: b.fullName,
+      firstName: b.firstName ?? null,
+      middleName: b.middleName ?? null,
+      lastName: b.lastName ?? null,
       gender: b.gender,
       email: b.email,
       phoneNumber: b.phoneNumber,
@@ -227,6 +361,7 @@ export class BeneficiariesService {
       highestEducationLevel: b.highestEducationLevel ?? b.skillsProfile?.highestEducationLevel ?? null,
       institutionName: b.institutionName ?? null,
       studentMatricNumber: b.studentMatricNumber ?? null,
+      studentLevel: b.studentLevel ?? null,
       pwdAssistiveRequirement: b.pwdAssistiveRequirement ?? null,
       stateOfOrigin: b.stateOfOrigin,
       stateOfResidence: b.stateOfResidence,
@@ -238,27 +373,57 @@ export class BeneficiariesService {
       skillsProfile,
       incubationProfile,
       accelerationProfile,
+      assignedInstitutionId: b.assignedInstitutionId ?? null,
+      cohortId: cohort?.cohortId ?? null,
+      cohortName: cohort?.cohortName ?? null,
     };
   }
 
   async getForAdmin(id: string) {
-    const b = await this.beneficiaryRepo.findOne({
-      where: { id },
-      relations: {
-        skillsProfile: true,
-        incubationProfile: true,
-        accelerationProfile: true,
-        preferredInstitution: true,
-        assignedInstitution: true,
-      },
-    });
+    const b = await this.beneficiaryRepo.findOne({ where: { id }, relations: FULL_DETAIL_RELATIONS });
     if (!b) throw new NotFoundException('Beneficiary not found');
+    return this.toFullDetail(b);
+  }
+
+  async getForEso(institutionIds: string[], beneficiaryId: string) {
+    const b = await this.findAllocatedForEso(institutionIds, beneficiaryId);
+    const member = await this.dataSource.getRepository(CohortMember).findOne({
+      where: { beneficiaryId: b.id, isActive: true, cohort: { institutionId: b.assignedInstitutionId } },
+      relations: { cohort: true },
+      order: { enrolledAt: 'DESC' },
+    });
+    const cohort = member ? { cohortId: member.cohortId, cohortName: member.cohort.name } : null;
+    return this.toFullDetail(b, cohort, false);
+  }
+
+  async getDocumentForEso(institutionIds: string[], beneficiaryId: string, kind: 'cac-document' | 'pitch-deck') {
+    await this.findAllocatedForEso(institutionIds, beneficiaryId);
+    return this.getDocumentForAdmin(beneficiaryId, kind);
+  }
+
+  private async findAllocatedForEso(institutionIds: string[], beneficiaryId: string) {
+    if (institutionIds.length === 0) {
+      throw new NotFoundException('This beneficiary is not allocated to your Centre of Excellence');
+    }
+    const b = await this.beneficiaryRepo.findOne({
+      where: { id: beneficiaryId, assignedInstitutionId: In(institutionIds), status: BeneficiaryStatus.ALLOCATED },
+      relations: FULL_DETAIL_RELATIONS,
+    });
+    if (!b) throw new NotFoundException('This beneficiary is not allocated to your Centre of Excellence');
+    return b;
+  }
+
+  private toFullDetail(
+    b: Beneficiary,
+    cohort: { cohortId: string; cohortName: string } | null = null,
+    includeIdDocument = true,
+  ) {
     const institutionRef = (institution?: Institution | null) =>
       institution
         ? { id: institution.id, name: institution.name, state: institution.state, hubType: institution.hubType }
         : null;
     return {
-      ...this.toEsoBeneficiaryDto(b),
+      ...this.toEsoBeneficiaryDto(b, cohort),
       dateOfBirth: b.dateOfBirth,
       homeAddress: b.homeAddress,
       emergencyContactName: b.emergencyContactName ?? null,
@@ -270,7 +435,14 @@ export class BeneficiariesService {
       signedAt: b.signedAt ?? null,
       ageBracket: b.ageBracket ?? null,
       commitmentHoursConfirmed: b.commitmentHoursConfirmed ?? null,
-      hasGovernmentIdDocument: !!b.governmentIdStorageKey,
+      ...(includeIdDocument ? { hasGovernmentIdDocument: !!b.governmentIdStorageKey } : {}),
+      signatureName: b.signatureName ?? null,
+      informationAccurateConfirmed: b.informationAccurateConfirmed,
+      falseInformationAcknowledged: b.falseInformationAcknowledged,
+      ndprConsentGiven: b.ndprConsentGiven,
+      codeOfConductAccepted: b.codeOfConductAccepted,
+      incubationDetails: b.incubationProfile?.details ?? null,
+      accelerationDetails: b.accelerationProfile?.details ?? null,
     };
   }
 
@@ -428,20 +600,30 @@ export class BeneficiariesService {
     this.validatePillarPayloads(dto);
     const statusProblem = checkAcademicStatus(dto);
     if (statusProblem) throw new BadRequestException(statusProblem);
-    if (!parseCloudinaryUrl(dto.governmentIdStorageKey)) {
+    if (dto.governmentIdStorageKey && !parseCloudinaryUrl(dto.governmentIdStorageKey)) {
       throw new UnprocessableEntityException('The ID document was not uploaded through this form. Upload it again.');
     }
-    if (dto.pillar === Pillar.SKILLS && dto.skillsProfile) {
-      const courseProblem = checkCourseForTier(dto.skillsProfile.skillTier, dto.skillsProfile.specificSkillArea);
-      if (courseProblem) throw new UnprocessableEntityException(courseProblem);
+    const declarationsMissing = [
+      dto.informationAccurateConfirmed,
+      dto.falseInformationAcknowledged,
+      dto.ndprConsentGiven,
+      dto.codeOfConductAccepted,
+    ].some((confirmed) => confirmed !== true);
+    if (declarationsMissing) {
+      throw new UnprocessableEntityException('Confirm all four declarations before submitting.');
     }
-    if (dto.pillar === Pillar.SKILLS && dto.skillsProfile?.preferredSkill) {
+    if (dto.pillar === Pillar.SKILLS && dto.skillsProfile) {
       const preferred = await this.dataSource.getRepository(Institution).findOne({
         where: { id: dto.preferredInstitutionId },
       });
-      const skillProblem = checkSkillPreference(dto.skillsProfile, preferred?.hubType);
-      if (skillProblem) throw new UnprocessableEntityException(skillProblem);
+      const courseProblem = checkCourseForTier(
+        dto.skillsProfile.skillTier,
+        dto.skillsProfile.specificSkillArea,
+        preferred?.hubType,
+      );
+      if (courseProblem) throw new UnprocessableEntityException(courseProblem);
     }
+    const fullName = [dto.firstName, dto.middleName ?? '', dto.lastName].map((part) => part.trim()).filter(Boolean).join(' ');
 
     // ---- 2. Email & NIN Deduplication Check ----
     const existingEmail = await this.beneficiaryRepo.findOne({
@@ -471,9 +653,12 @@ export class BeneficiariesService {
       );
     }
 
-    if (dto.pillar === Pillar.ACCELERATION && dto.accelerationProfile) {
-      const cac = dto.accelerationProfile.cacRegistrationNumber.trim();
-      dto.accelerationProfile.cacRegistrationNumber = cac;
+    const accelerationColumns =
+      dto.pillar === Pillar.ACCELERATION && dto.accelerationProfile
+        ? deriveAccelerationColumns(dto.accelerationProfile.details)
+        : null;
+    const cac = accelerationColumns?.cacRegistrationNumber;
+    if (cac) {
       const existingCac = await this.dataSource
         .getRepository(BeneficiaryAccelerationProfile)
         .createQueryBuilder('profile')
@@ -493,10 +678,16 @@ export class BeneficiariesService {
       dto.pillar === Pillar.SKILLS ? dto.skillsProfile?.preferredHubType : null,
     );
     const assignedInstitutionId = assignedInstitution.id;
-    const highestEducationLevel = dto.highestEducationLevel.trim();
+    const highestEducationLevel =
+      (dto.highestEducationLevel ?? (dto.pillar === Pillar.SKILLS ? dto.skillsProfile?.highestEducationLevel : undefined))?.trim() ||
+      null;
 
-    // ---- 4. Reference ID Generation ----
-    const referenceId = `iDICE-BEN-2026-${randomUUID().slice(0, 8).toUpperCase()}`;
+    let referenceId = generateBeneficiaryReference();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const taken = await this.beneficiaryRepo.count({ where: { referenceId } });
+      if (!taken) break;
+      referenceId = generateBeneficiaryReference();
+    }
 
     // ---- 5. Database Transaction Execution ----
     let beneficiary: Beneficiary;
@@ -505,7 +696,10 @@ export class BeneficiariesService {
         // Build core beneficiary entity
         const beneficiary = manager.create(Beneficiary, {
           referenceId,
-          fullName: dto.fullName,
+          fullName,
+          firstName: dto.firstName.trim(),
+          middleName: dto.middleName?.trim() || null,
+          lastName: dto.lastName.trim(),
           dateOfBirth: dto.dateOfBirth,
           gender: dto.gender,
           ageBracket: dto.ageBracket,
@@ -518,6 +712,7 @@ export class BeneficiariesService {
           isCurrentStudent: dto.isCurrentStudent,
           institutionName: dto.institutionName,
           studentMatricNumber: dto.studentMatricNumber,
+          studentLevel: dto.isCurrentStudent ? dto.studentLevel?.trim() || null : null,
           isRecentGraduate: dto.isRecentGraduate,
           academicStatus: dto.academicStatus,
           employmentStatus: dto.employmentStatus,
@@ -535,8 +730,11 @@ export class BeneficiariesService {
           statementOfPurpose: dto.statementOfPurpose,
           ndprConsentGiven: dto.ndprConsentGiven,
           codeOfConductAccepted: dto.codeOfConductAccepted,
+          informationAccurateConfirmed: dto.informationAccurateConfirmed,
+          falseInformationAcknowledged: dto.falseInformationAcknowledged,
+          signatureName: dto.signatureName.trim(),
           commitmentHoursConfirmed: dto.commitmentHoursConfirmed ?? null,
-          governmentIdStorageKey: dto.governmentIdStorageKey,
+          governmentIdStorageKey: dto.governmentIdStorageKey ?? null,
           signedAt: new Date(),
           status: BeneficiaryStatus.SUBMITTED,
         });
@@ -547,27 +745,24 @@ export class BeneficiariesService {
         if (dto.pillar === Pillar.SKILLS && dto.skillsProfile) {
           const skillsProfile = manager.create(BeneficiarySkillsProfile, {
             ...dto.skillsProfile,
-            highestEducationLevel,
+            priorExperience: dto.skillsProfile.priorExperience?.trim() || undefined,
+            highestEducationLevel: highestEducationLevel ?? '',
             beneficiaryId: savedBeneficiary.id,
           });
           await manager.save(skillsProfile);
         } else if (dto.pillar === Pillar.INCUBATION && dto.incubationProfile) {
           const incubationProfile = manager.create(BeneficiaryIncubationProfile, {
-            ...dto.incubationProfile,
+            ...deriveIncubationColumns(dto.incubationProfile.details),
+            details: dto.incubationProfile.details,
             beneficiaryId: savedBeneficiary.id,
           });
           await manager.save(incubationProfile);
-        } else if (
-          dto.pillar === Pillar.ACCELERATION &&
-          dto.accelerationProfile
-        ) {
-          const accelerationProfile = manager.create(
-            BeneficiaryAccelerationProfile,
-            {
-              ...dto.accelerationProfile,
-              beneficiaryId: savedBeneficiary.id,
-            },
-          );
+        } else if (dto.pillar === Pillar.ACCELERATION && dto.accelerationProfile && accelerationColumns) {
+          const accelerationProfile = manager.create(BeneficiaryAccelerationProfile, {
+            ...accelerationColumns,
+            details: dto.accelerationProfile.details,
+            beneficiaryId: savedBeneficiary.id,
+          });
           await manager.save(accelerationProfile);
         }
 
@@ -668,11 +863,9 @@ export class BeneficiariesService {
           'Cannot submit incubationProfile or accelerationProfile when Pillar is SKILLS.',
         );
       }
-      if (dto.commitmentHoursConfirmed !== true) {
-        throw new UnprocessableEntityException(
-          'Confirm that you can commit 10–15 hours a week to training sessions and assignments.',
-        );
-      }
+    }
+    if (!dto.highestEducationLevel && !(dto.pillar === Pillar.SKILLS && dto.skillsProfile?.highestEducationLevel)) {
+      throw new UnprocessableEntityException('Select your highest level of education completed.');
     }
 
     if (dto.pillar === Pillar.INCUBATION) {
@@ -685,6 +878,10 @@ export class BeneficiariesService {
         throw new UnprocessableEntityException(
           'Cannot submit skillsProfile or accelerationProfile when Pillar is INCUBATION.',
         );
+      }
+      const problems = checkAnswers(INCUBATION_QUESTIONS, dto.incubationProfile.details);
+      if (problems.length) {
+        throw new UnprocessableEntityException({ statusCode: 422, error: 'Unprocessable Entity', message: problems });
       }
     }
 
@@ -700,23 +897,9 @@ export class BeneficiariesService {
         );
       }
 
-      const { liveProductUrl, pitchDeckStorageKey, cacDocumentStorageKey } = dto.accelerationProfile;
-      if (pitchDeckStorageKey && !parseCloudinaryUrl(pitchDeckStorageKey) && !pitchDeckStorageKey.includes(PITCH_DECK_FOLDER)) {
-        throw new UnprocessableEntityException('The pitch deck was not uploaded through this form. Upload it again.');
-      }
-      if (
-        !cacDocumentStorageKey ||
-        (!parseCloudinaryUrl(cacDocumentStorageKey) && !cacDocumentStorageKey.includes(CAC_DOCUMENT_FOLDER))
-      ) {
-        throw new UnprocessableEntityException('Upload your CAC registration certificate before submitting.');
-      }
-      if (!liveProductUrl && !pitchDeckStorageKey) {
-        throw new UnprocessableEntityException({
-          statusCode: 422,
-          error: 'Unprocessable Entity',
-          message:
-            'Acceleration applications require either a valid Live Product URL or a Pitch Deck document.',
-        });
+      const problems = checkAnswers(ACCELERATION_QUESTIONS, dto.accelerationProfile.details);
+      if (problems.length) {
+        throw new UnprocessableEntityException({ statusCode: 422, error: 'Unprocessable Entity', message: problems });
       }
     }
   }

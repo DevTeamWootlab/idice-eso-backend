@@ -6,7 +6,6 @@ import {
   StateOfNigeria,
   TrainingTier,
   PreferredHubType,
-  IncubationStage,
 } from '@/common/enums/beneficiary.enum';
 
 export class EsoInstitutionRefDto {
@@ -31,6 +30,8 @@ export class EsoBeneficiarySkillsDto {
   highestEducationLevel!: string;
   @ApiProperty()
   ownsPersonalDevice!: boolean;
+  @ApiProperty({ nullable: true, enum: ['OWN', 'SHARED', 'NONE'] })
+  deviceAccess!: string | null;
   @ApiProperty()
   hasReliableInternet!: boolean;
   @ApiProperty({ nullable: true })
@@ -70,8 +71,8 @@ export class EsoBeneficiaryIncubationDto {
   proposedSolution!: string;
   @ApiProperty()
   targetCustomer!: string;
-  @ApiProperty({ enum: IncubationStage })
-  currentStage!: IncubationStage;
+  @ApiProperty({ example: 'Prototype' })
+  currentStage!: string;
   @ApiProperty()
   teamSizeAndRoles!: string;
   @ApiProperty({ nullable: true })
@@ -80,15 +81,22 @@ export class EsoBeneficiaryIncubationDto {
   supportNeeded!: string[] | null;
   @ApiProperty()
   availableForFullDuration!: boolean;
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    nullable: true,
+    description: 'Every PRD Version 2 incubation answer. Uploaded files are left out of the ESO view.',
+  })
+  details!: Record<string, unknown> | null;
 }
 
 export class EsoBeneficiaryAccelerationDto {
   @ApiProperty()
   registeredBusinessName!: string;
-  @ApiProperty()
-  cacRegistrationNumber!: string;
-  @ApiProperty()
-  yearFounded!: number;
+  @ApiProperty({ nullable: true })
+  cacRegistrationNumber!: string | null;
+  @ApiProperty({ nullable: true })
+  yearFounded!: number | null;
   @ApiProperty()
   sector!: string;
   @ApiProperty({ nullable: true })
@@ -101,8 +109,8 @@ export class EsoBeneficiaryAccelerationDto {
   hasRaisedExternalFunding!: boolean;
   @ApiProperty({ nullable: true })
   fundingSourceDetails!: string | null;
-  @ApiProperty()
-  primaryGrowthChallenge!: string;
+  @ApiProperty({ nullable: true })
+  primaryGrowthChallenge!: string | null;
   @ApiProperty({ type: [String], nullable: true })
   supportNeeded!: string[] | null;
   @ApiProperty({ nullable: true })
@@ -120,6 +128,13 @@ export class EsoBeneficiaryAccelerationDto {
   teamSize!: number | null;
   @ApiProperty()
   hasCacDocument!: boolean;
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    nullable: true,
+    description: 'Every PRD C2 acceleration answer. Uploaded files are left out of the ESO view.',
+  })
+  details!: Record<string, unknown> | null;
 }
 
 /**
@@ -132,10 +147,16 @@ export class EsoBeneficiaryAccelerationDto {
 export class EsoBeneficiaryDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
-  @ApiProperty({ example: 'iDICE-BEN-2026-1A2B3C4D' })
+  @ApiProperty({ example: 'iDICE-ESONC-2026-7KQ2M' })
   referenceId!: string;
   @ApiProperty()
   fullName!: string;
+  @ApiProperty({ nullable: true })
+  firstName!: string | null;
+  @ApiProperty({ nullable: true })
+  middleName!: string | null;
+  @ApiProperty({ nullable: true })
+  lastName!: string | null;
   @ApiProperty({ enum: Gender })
   gender!: Gender;
   @ApiProperty()
@@ -158,6 +179,8 @@ export class EsoBeneficiaryDto {
   institutionName!: string | null;
   @ApiProperty({ nullable: true })
   studentMatricNumber!: string | null;
+  @ApiProperty({ nullable: true, example: '300 Level' })
+  studentLevel!: string | null;
   @ApiProperty({ nullable: true, description: 'Set only when the applicant identified as a Person With Disability.' })
   pwdAssistiveRequirement!: string | null;
   @ApiProperty({ enum: StateOfNigeria })
@@ -180,11 +203,19 @@ export class EsoBeneficiaryDto {
   incubationProfile!: EsoBeneficiaryIncubationDto | null;
   @ApiProperty({ type: EsoBeneficiaryAccelerationDto, nullable: true })
   accelerationProfile!: EsoBeneficiaryAccelerationDto | null;
+  @ApiProperty({ format: 'uuid', nullable: true, description: 'The Centre of Excellence the beneficiary is allocated to' })
+  assignedInstitutionId!: string | null;
+  @ApiProperty({ format: 'uuid', nullable: true, type: String, description: 'The training cohort the beneficiary is enrolled in at this Centre of Excellence' })
+  cohortId!: string | null;
+  @ApiProperty({ nullable: true, type: String })
+  cohortName!: string | null;
 }
 
 export class EsoBeneficiaryListDto {
-  @ApiProperty({ type: EsoInstitutionRefDto })
+  @ApiProperty({ type: EsoInstitutionRefDto, description: 'The first centre the ESO runs. See institutions for all of them.' })
   institution!: EsoInstitutionRefDto;
+  @ApiProperty({ type: [EsoInstitutionRefDto], description: 'Every Centre of Excellence the ESO runs' })
+  institutions!: EsoInstitutionRefDto[];
   @ApiProperty({ type: [EsoBeneficiaryDto] })
   items!: EsoBeneficiaryDto[];
 }

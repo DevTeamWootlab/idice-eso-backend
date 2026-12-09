@@ -1,4 +1,4 @@
-import { Entity, Column, OneToOne, JoinColumn } from 'typeorm';
+import { Entity, Column, Index, ManyToOne, OneToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '@common/entities/base.entity';
 import { Application } from '@/modules/applications/entities/application.entity';
 import { Institution } from '@modules/institutions/entities/institution.entity';
@@ -6,13 +6,20 @@ import { decimalTransformer } from '@/common/utils/decimal.transformer';
 
 export enum MatchStatus {
   GENERATED = 'GENERATED',
+  AWAITING_APPROVAL = 'AWAITING_APPROVAL',
   ACCEPTED = 'ACCEPTED',
   REJECTED = 'REJECTED',
 }
 
+export enum MatchSource {
+  SYSTEM = 'SYSTEM',
+  MANUAL = 'MANUAL',
+}
+
 @Entity('matches')
+@Index('IDX_matches_applicationId', ['applicationId'])
 export class Match extends BaseEntity {
-  @OneToOne(() => Application)
+  @ManyToOne(() => Application)
   @JoinColumn({ name: 'applicationId' })
   application!: Application;
 
@@ -47,4 +54,16 @@ export class Match extends BaseEntity {
 
   @Column({ type: 'timestamptz', nullable: true })
   matchedAt!: Date;
+
+  @Column({ type: 'enum', enum: MatchSource, default: MatchSource.SYSTEM })
+  source!: MatchSource;
+
+  @Column({ type: 'uuid', nullable: true })
+  overriddenApplicationId!: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  overrideReason!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  assignedByUserId!: string | null;
 }

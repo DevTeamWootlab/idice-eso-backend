@@ -1,33 +1,47 @@
-import { checkCourseForTier, checkSkillPreference } from './skill-preference';
+import { checkCourseForTier, PRD_COURSES_BY_TIER, EDUCATION_LEVELS } from './skill-preference';
 
-describe('skill preference', () => {
-  it('accepts no preference at all', () => {
-    expect(checkSkillPreference({}, 'STANDARD')).toBeNull();
+describe('Talent Development course catalogue', () => {
+  it('accepts every listed course at its own tier at any hub', () => {
+    for (const [tier, courses] of Object.entries(PRD_COURSES_BY_TIER)) {
+      for (const course of courses) {
+        expect(checkCourseForTier(tier, course, 'STANDARD')).toBeNull();
+        expect(checkCourseForTier(tier, course, 'GAMING')).toBeNull();
+      }
+    }
   });
 
-  it('accepts a digital skill at any hub', () => {
-    expect(checkSkillPreference({ focusArea: 'DIGITAL', preferredSkill: 'Cybersecurity' }, 'STANDARD')).toBeNull();
-    expect(checkSkillPreference({ focusArea: 'DIGITAL', preferredSkill: 'Spreadsheet' }, 'VR')).toBeNull();
+  it('offers the agreed courses at each level', () => {
+    expect(PRD_COURSES_BY_TIER.FOUNDATIONAL).toEqual([
+      'Software Development (Front-end & Back-end)',
+      'Virtual Assistant',
+      'Graphic Design',
+      'Video Editing',
+    ]);
+    expect(PRD_COURSES_BY_TIER.INTERMEDIATE).toEqual([
+      'Software Development (Front-end & Back-end)',
+      'Data Analysis',
+      'Cybersecurity',
+      'UI/UX Design (User Interface and User Experience)',
+      'Content Creation',
+    ]);
+    expect(PRD_COURSES_BY_TIER.ADVANCED).toEqual([
+      'Software Development (Front-end & Back-end)',
+      'Data Analysis',
+      'Cybersecurity',
+    ]);
   });
 
-  it('rejects a skill that does not belong to the chosen focus area', () => {
-    expect(checkSkillPreference({ focusArea: 'DIGITAL', preferredSkill: 'Content Creation' }, 'STANDARD')).toMatch(/not a digital skill/);
-    expect(checkSkillPreference({ preferredSkill: 'Spreadsheet' }, 'STANDARD')).toMatch(/main focus area/);
+  it('rejects a course from another tier and retired courses', () => {
+    expect(checkCourseForTier('FOUNDATIONAL', 'Data Analysis', 'STANDARD')).toMatch(/not one of the Foundational courses/);
+    expect(checkCourseForTier('ADVANCED', 'Video Editing', 'STANDARD')).toMatch(/not one of the Advanced courses/);
+    expect(checkCourseForTier('FOUNDATIONAL', 'Game Development Fundamentals', 'GAMING')).toMatch(/not one of the Foundational courses/);
   });
 
-  it('only allows Virtual Reality at a VR hub and Game Hub at a gaming hub', () => {
-    expect(checkSkillPreference({ focusArea: 'CREATIVE', preferredSkill: 'Virtual Reality Skills' }, 'VR')).toBeNull();
-    expect(checkSkillPreference({ focusArea: 'CREATIVE', preferredSkill: 'Virtual Reality Skills' }, 'STANDARD')).toMatch(/Minna/);
-    expect(checkSkillPreference({ focusArea: 'CREATIVE', preferredSkill: 'Game Hub Skills' }, 'GAMING')).toBeNull();
-    expect(checkSkillPreference({ focusArea: 'CREATIVE', preferredSkill: 'Game Hub Skills' }, 'VR')).toMatch(/Ilorin/);
-    expect(checkSkillPreference({ focusArea: 'CREATIVE', preferredSkill: 'Content Creation' }, 'GAMING')).toBeNull();
+  it('rejects an unknown tier', () => {
+    expect(checkCourseForTier('EXPERT', 'Data Analysis')).toMatch(/Unknown course level/);
   });
 
-  it('only accepts a course that belongs to the chosen level', () => {
-    expect(checkCourseForTier('FOUNDATIONAL', 'Data and AI Fundamentals')).toBeNull();
-    expect(checkCourseForTier('INTERMEDIATE', 'Full-Stack Development')).toBeNull();
-    expect(checkCourseForTier('ADVANCED', 'Software Engineering, Cloud Development and DevOps')).toBeNull();
-    expect(checkCourseForTier('FOUNDATIONAL', 'Advanced Cybersecurity')).toMatch(/not one of the Foundational courses/);
-    expect(checkCourseForTier('ADVANCED', 'Made-up course')).toMatch(/not one of the Advanced courses/);
+  it('includes Primary education', () => {
+    expect(EDUCATION_LEVELS[0]).toBe('Primary');
   });
 });
