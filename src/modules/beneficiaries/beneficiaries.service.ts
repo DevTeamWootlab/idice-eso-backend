@@ -8,6 +8,8 @@ import { CohortMember } from '@/modules/training/entities/cohort-member.entity';
 import { randomInt } from 'crypto';
 
 import { Beneficiary } from './entities/beneficiary.entity';
+import { ReferralLink } from '@/modules/referrals/entities/referral-link.entity';
+import { normaliseReferralCode } from '@/modules/referrals/referral-code';
 import { BeneficiarySkillsProfile } from './entities/beneficiary-skills-profile.entity';
 import { BeneficiaryIncubationProfile } from './entities/beneficiary-incubation-profile.entity';
 import { BeneficiaryAccelerationProfile } from './entities/beneficiary-acceleration-profile.entity';
@@ -100,6 +102,7 @@ export class BeneficiariesService {
       .createQueryBuilder('b')
       .leftJoin('b.assignedInstitution', 'institution')
       .leftJoin('b.skillsProfile', 'skills')
+      .leftJoin('b.referralLink', 'referral')
       .select([
         'b.id',
         'b.referenceId',
@@ -114,6 +117,7 @@ export class BeneficiariesService {
         'b.createdAt',
       ])
       .addSelect(['institution.id', 'institution.name', 'institution.state'])
+      .addSelect(['referral.id', 'referral.kind', 'referral.name'])
       .addSelect([
         'skills.id',
         'skills.skillTier',
@@ -141,6 +145,9 @@ export class BeneficiariesService {
     if (query.experienceLevel) {
       qb.andWhere('skills.experienceLevel = :experienceLevel', { experienceLevel: query.experienceLevel });
     }
+    if (query.referralLinkId) {
+      qb.andWhere('b.referralLinkId = :referralLinkId', { referralLinkId: query.referralLinkId });
+    }
     if (query.institutionId) {
       qb.andWhere('b.assignedInstitutionId = :institutionId', {
         institutionId: query.institutionId,
@@ -161,6 +168,7 @@ export class BeneficiariesService {
       .leftJoin('b.assignedInstitution', 'institution')
       .leftJoin('b.preferredInstitution', 'preferred')
       .leftJoin('b.skillsProfile', 'skills')
+      .leftJoin('b.referralLink', 'referral')
       .select([
         'b.id',
         'b.referenceId',
@@ -180,6 +188,7 @@ export class BeneficiariesService {
         'b.createdAt',
       ])
       .addSelect(['institution.id', 'institution.name', 'preferred.id', 'preferred.name'])
+      .addSelect(['referral.id', 'referral.kind', 'referral.name'])
       .addSelect(['skills.id', 'skills.skillTier', 'skills.specificSkillArea', 'skills.experienceLevel']);
     this.applyAdminFilters(qb, query);
     const rows = await qb.orderBy('b.createdAt', 'DESC').addOrderBy('b.id', 'ASC').getMany();
@@ -222,6 +231,7 @@ export class BeneficiariesService {
       isNeet: b.isNeet,
       createdAt: b.createdAt,
       allocatedAt: b.allocatedAt ?? null,
+      referral: b.referralLink ? { id: b.referralLink.id, kind: b.referralLink.kind, name: b.referralLink.name } : null,
     }));
   }
 
@@ -379,10 +389,32 @@ export class BeneficiariesService {
     };
   }
 
+  private async resolveReferralLinkId(raw: unknown): Promise<string | null> {
+    const code = normaliseReferralCode(raw);
+    if (!code) return null;
+    try {
+      const link = await this.dataSource.getRepository(ReferralLink).findOne({
+        where: { code, isActive: true },
+        select: { id: true },
+      });
+      return link?.id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async getForAdmin(id: string) {
-    const b = await this.beneficiaryRepo.findOne({ where: { id }, relations: FULL_DETAIL_RELATIONS });
+    const b = await this.beneficiaryRepo.findOne({
+      where: { id },
+      relations: { ...FULL_DETAIL_RELATIONS, referralLink: true },
+    });
     if (!b) throw new NotFoundException('Beneficiary not found');
-    return this.toFullDetail(b);
+    return {
+      ...this.toFullDetail(b),
+      referral: b.referralLink
+        ? { id: b.referralLink.id, kind: b.referralLink.kind, name: b.referralLink.name, code: b.referralLink.code }
+        : null,
+    };
   }
 
   async getForEso(institutionIds: string[], beneficiaryId: string) {
@@ -623,6 +655,7 @@ export class BeneficiariesService {
       );
       if (courseProblem) throw new UnprocessableEntityException(courseProblem);
     }
+    const referralLinkId = await this.resolveReferralLinkId(dto.referralCode);
     const fullName = [dto.firstName, dto.middleName ?? '', dto.lastName].map((part) => part.trim()).filter(Boolean).join(' ');
 
     // ---- 2. Email & NIN Deduplication Check ----
@@ -727,6 +760,7 @@ export class BeneficiariesService {
           pillar: dto.pillar,
           preferredInstitutionId: dto.preferredInstitutionId,
           assignedInstitutionId,
+          referralLinkId,
           statementOfPurpose: dto.statementOfPurpose,
           ndprConsentGiven: dto.ndprConsentGiven,
           codeOfConductAccepted: dto.codeOfConductAccepted,

@@ -59,6 +59,12 @@ export class ListBeneficiariesDto {
   @IsUUID()
   institutionId?: string;
 
+  @ApiPropertyOptional({ description: 'Only applications made through this referral link' })
+  @IsOptional()
+  @Transform(blankToUndefined)
+  @IsUUID()
+  referralLinkId?: string;
+
   @ApiPropertyOptional({ minimum: 1, default: 1 })
   @IsOptional()
   @Type(() => Number)

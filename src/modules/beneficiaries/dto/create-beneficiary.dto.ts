@@ -240,4 +240,14 @@ export class CreateBeneficiaryDto {
   @ValidateNested()
   @Type(() => CreateAccelerationProfileDto)
   accelerationProfile?: CreateAccelerationProfileDto;
+
+  @ApiPropertyOptional({
+    example: '4k7q9x',
+    description:
+      'Code from a referral link (/apply/{code}). An unknown or switched-off code is ignored, never rejected.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  referralCode?: string;
 }
