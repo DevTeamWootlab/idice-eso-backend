@@ -298,6 +298,28 @@ export class NotificationsService {
     // );
   }
 
+  referralUrl(code: string) {
+    return `${this.frontendUrl()}/apply/${encodeURIComponent(code)}`;
+  }
+
+  async sendReferralLink(email: string, name: string, url: string, isEso: boolean) {
+    const safeName = escapeHtml(name);
+    const greeting = isEso ? `Hello ${safeName} team,` : `Hello ${safeName},`;
+    await this.mail.send(
+      email,
+      'Your iDICE youth application link',
+      this.renderHtmlTemplate(
+        'Your unique application link',
+        `${greeting}<br /><br />` +
+          `Here is your unique link to the iDICE youth application form. Please share it with the young people you are bringing into the programme. ` +
+          `Every application made through this link is recorded against your name, so the programme team can see how many applications you have referred.<br /><br />` +
+          `<strong>${escapeHtml(url)}</strong>`,
+        'Open the application form',
+        url,
+      ),
+    );
+  }
+
   private renderHtmlTemplate(
     title: string,
     message: string,
@@ -317,4 +339,13 @@ export class NotificationsService {
       </div>
     `;
   }
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

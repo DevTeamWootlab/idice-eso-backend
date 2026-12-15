@@ -17,6 +17,7 @@ import { ScoringModule } from '@modules/scoring/scoring.module';
 import { ValidationModule } from '@modules/validation/validation.module';
 import { MatchingModule } from '@modules/matching/matching.module';
 import { BeneficiariesModule } from '@modules/beneficiaries/beneficiaries.module';
+import { ReferralsModule } from '@modules/referrals/referrals.module';
 import { NotificationsModule } from '@modules/notifications/notifications.module';
 import { AuditLogModule } from '@modules/audit-log/audit-log.module';
 import { StorageModule } from '@modules/storage/storage.module';
@@ -58,6 +59,7 @@ import { ScheduleModule } from '@nestjs/schedule';
     ValidationModule,
     MatchingModule,
     BeneficiariesModule,
+    ReferralsModule,
     NotificationsModule,
     AuditLogModule,
     StorageModule,

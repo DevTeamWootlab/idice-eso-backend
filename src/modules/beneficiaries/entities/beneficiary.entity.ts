@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 import { BaseEntity } from '@/common/entities/base.entity';
 import { Institution } from '@/modules/institutions/entities/institution.entity';
+import { ReferralLink } from '@/modules/referrals/entities/referral-link.entity';
 import { BeneficiarySkillsProfile } from './beneficiary-skills-profile.entity';
 import { BeneficiaryIncubationProfile } from './beneficiary-incubation-profile.entity';
 import { BeneficiaryAccelerationProfile } from './beneficiary-acceleration-profile.entity';
@@ -133,6 +134,14 @@ export class Beneficiary extends BaseEntity {
 
   @Column({ nullable: true })
   assignedInstitutionId?: string;
+
+  @ManyToOne(() => ReferralLink, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'referralLinkId' })
+  referralLink?: ReferralLink | null;
+
+  @Index('IDX_beneficiaries_referralLinkId')
+  @Column({ type: 'uuid', nullable: true })
+  referralLinkId?: string | null;
 
   @Column({ type: 'text', nullable: true })
   statementOfPurpose?: string;
