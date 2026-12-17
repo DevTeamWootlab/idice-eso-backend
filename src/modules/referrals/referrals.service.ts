@@ -2,12 +2,9 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { ReferralKind, ReferralLink } from './entities/referral-link.entity';
-import { CreateEsoReferralsDto, CreateFocalPersonsDto, UpdateReferralLinkDto } from './dto/referral.dto';
+import { CreateFocalPersonsDto, UpdateReferralLinkDto } from './dto/referral.dto';
 import { generateReferralCode, normaliseReferralCode } from './referral-code';
 import { Beneficiary } from '@/modules/beneficiaries/entities/beneficiary.entity';
-import { Application } from '@/modules/applications/entities/application.entity';
-import { User } from '@/modules/users/entities/user.entity';
-import { Match, MatchStatus } from '@/modules/matching/entities/match.entity';
 import { BeneficiaryStatus, Pillar } from '@/common/enums/beneficiary.enum';
 import { NotificationsService } from '@/modules/notifications/notifications.service';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
@@ -82,19 +79,15 @@ export class ReferralsService {
     if (duplicateInBatch) {
       throw new BadRequestException(`${duplicateInBatch} is entered more than once.`);
     }
-    const existing = await this.linkRepo.find({
-      where: { kind: ReferralKind.FOCAL_PERSON, email: In(emails) },
-    });
+    const existing = await this.linkRepo.find({ where: { email: In(emails) } });
     if (existing.length) {
-      throw new ConflictException(
-        `A focal person link already exists for ${existing.map((l) => l.email).join(', ')}.`,
-      );
+      throw new ConflictException(`A referral link already exists for ${existing.map((l) => l.email).join(', ')}.`);
     }
     const created: ReferralLink[] = [];
     for (const person of dto.people) {
       created.push(
         await this.saveWithUniqueCode({
-          kind: ReferralKind.FOCAL_PERSON,
+          kind: person.kind ?? ReferralKind.FOCAL_PERSON,
           name: person.fullName,
           email: person.email,
           applicationId: null,
@@ -103,88 +96,30 @@ export class ReferralsService {
       );
     }
     await this.audit(actor, 'REFERRAL_LINKS_CREATED', created[0].id, {
-      kind: ReferralKind.FOCAL_PERSON,
-      count: created.length,
+      focalPersons: created.filter((l) => l.kind === ReferralKind.FOCAL_PERSON).length,
+      esos: created.filter((l) => l.kind === ReferralKind.ESO).length,
     });
-    return created.map((link) => ({ ...this.toDto(link), applications: emptyCounts() }));
-  }
-
-  async esoOptions() {
-    const accepted = await this.dataSource
-      .getRepository(Match)
-      .createQueryBuilder('m')
-      .select('DISTINCT m.applicationId', 'applicationId')
-      .where('m.status = :status', { status: MatchStatus.ACCEPTED })
-      .getRawMany<{ applicationId: string }>();
-    const ids = accepted.map((r) => r.applicationId);
-    if (ids.length === 0) return [];
-    const applications = await this.dataSource.getRepository(Application).find({
-      where: { id: In(ids) },
-      select: { id: true, organisationLegalName: true, applicationRef: true, submittedByOrgId: true },
-    });
-    const users = await this.dataSource.getRepository(User).find({
-      where: { id: In(applications.map((a) => a.submittedByOrgId)) },
-      select: { id: true, email: true },
-    });
-    const links = await this.linkRepo.find({ where: { kind: ReferralKind.ESO, applicationId: In(ids) } });
-    return applications
-      .map((a) => ({
-        applicationId: a.id,
-        name: a.organisationLegalName || a.applicationRef,
-        email: users.find((u) => u.id === a.submittedByOrgId)?.email ?? null,
-        hasLink: links.some((l) => l.applicationId === a.id),
-      }))
-      .sort((x, y) => x.name.localeCompare(y.name));
-  }
-
-  async createEsoLinks(actor: JwtPayload, dto: CreateEsoReferralsDto) {
-    const options = await this.esoOptions();
-    const ids = Array.from(new Set(dto.applicationIds));
-    const chosen = ids.map((id) => options.find((o) => o.applicationId === id));
-    if (chosen.some((o) => !o)) {
-      throw new BadRequestException('Only ESOs matched to a Centre of Excellence can be given a link.');
-    }
-    const already = chosen.filter((o) => o!.hasLink);
-    if (already.length) {
-      throw new ConflictException(`A link already exists for ${already.map((o) => o!.name).join(', ')}.`);
-    }
-    const missingEmail = chosen.filter((o) => !o!.email);
-    if (missingEmail.length) {
-      throw new BadRequestException(`No portal email found for ${missingEmail.map((o) => o!.name).join(', ')}.`);
-    }
-    const created: ReferralLink[] = [];
-    for (const option of chosen) {
-      created.push(
-        await this.saveWithUniqueCode({
-          kind: ReferralKind.ESO,
-          name: option!.name,
-          email: option!.email!,
-          applicationId: option!.applicationId,
-          createdById: actor.sub,
-        }),
-      );
-    }
-    await this.audit(actor, 'REFERRAL_LINKS_CREATED', created[0].id, { kind: ReferralKind.ESO, count: created.length });
     return created.map((link) => ({ ...this.toDto(link), applications: emptyCounts() }));
   }
 
   async update(actor: JwtPayload, id: string, dto: UpdateReferralLinkDto) {
     const link = await this.linkRepo.findOne({ where: { id } });
     if (!link) throw new NotFoundException('Referral link not found');
-    if (dto.email && dto.email !== link.email && link.kind === ReferralKind.FOCAL_PERSON) {
-      const clash = await this.linkRepo.findOne({ where: { kind: ReferralKind.FOCAL_PERSON, email: dto.email } });
+    if (dto.email && dto.email !== link.email) {
+      const clash = await this.linkRepo.findOne({ where: { email: dto.email } });
       if (clash && clash.id !== link.id) {
-        throw new ConflictException(`A focal person link already exists for ${dto.email}.`);
+        throw new ConflictException(`A referral link already exists for ${dto.email}.`);
       }
     }
-    const before = { name: link.name, email: link.email, isActive: link.isActive };
+    const before = { kind: link.kind, name: link.name, email: link.email, isActive: link.isActive };
+    if (dto.kind !== undefined) link.kind = dto.kind;
     if (dto.name !== undefined) link.name = dto.name;
     if (dto.email !== undefined) link.email = dto.email;
     if (dto.isActive !== undefined) link.isActive = dto.isActive;
     const saved = await this.linkRepo.save(link);
     await this.audit(actor, 'REFERRAL_LINK_UPDATED', saved.id, {
       before,
-      after: { name: saved.name, email: saved.email, isActive: saved.isActive },
+      after: { kind: saved.kind, name: saved.name, email: saved.email, isActive: saved.isActive },
     });
     return this.toDto(saved);
   }
