@@ -5,7 +5,7 @@ import { Role } from '@/common/enums/role.enum';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { JwtPayload } from '@/common/interfaces/jwt-payload.interface';
 import { ReferralsService } from './referrals.service';
-import { CreateEsoReferralsDto, CreateFocalPersonsDto, UpdateReferralLinkDto } from './dto/referral.dto';
+import { CreateFocalPersonsDto, UpdateReferralLinkDto } from './dto/referral.dto';
 
 @ApiTags('Referral tracking (SYSADMIN)')
 @ApiBearerAuth()
@@ -24,33 +24,16 @@ export class ReferralsController {
   }
 
   @ApiOperation({
-    summary: 'Create links for one or more focal persons',
-    description: 'Requires role: ROLE_SYSADMIN. Each person gets a unique link to the youth application form.',
+    summary: 'Create links for one or more focal persons or ESOs',
+    description:
+      'Requires role: ROLE_SYSADMIN. Each focal person or ESO gets a unique link to the youth application form.',
   })
   @Post('focal-persons')
   createFocalPersons(@CurrentUser() actor: JwtPayload, @Body() dto: CreateFocalPersonsDto) {
     return this.referralsService.createFocalPersons(actor, dto);
   }
 
-  @ApiOperation({
-    summary: 'ESOs matched to a Centre of Excellence, and whether each already has a link',
-    description: 'Requires role: ROLE_SYSADMIN.',
-  })
-  @Get('eso-options')
-  esoOptions() {
-    return this.referralsService.esoOptions();
-  }
-
-  @ApiOperation({
-    summary: 'Create links for matched ESOs',
-    description: 'Requires role: ROLE_SYSADMIN. The link email goes to the ESO portal login email.',
-  })
-  @Post('esos')
-  createEsoLinks(@CurrentUser() actor: JwtPayload, @Body() dto: CreateEsoReferralsDto) {
-    return this.referralsService.createEsoLinks(actor, dto);
-  }
-
-  @ApiOperation({ summary: 'Edit the name or email of a link, or turn it off or on', description: 'Requires role: ROLE_SYSADMIN.' })
+  @ApiOperation({ summary: 'Edit the type, name or email of a link, or turn it off or on', description: 'Requires role: ROLE_SYSADMIN.' })
   @Patch(':id')
   update(
     @CurrentUser() actor: JwtPayload,
